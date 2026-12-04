@@ -1,0 +1,119 @@
+From: Stefano Viola <stefano.viola@toradex.com>
+Subject: [PATCH] scripts: sign_encrypt.py: add --deterministic-salt
+
+RSASSA-PSS signatures use a random salt, so signing the same TA twice gives
+two different .ta files and builds are not reproducible.
+
+Add an opt-in --deterministic-salt option to sign-enc. The salt keeps the
+digest length that the OP-TEE verifier expects, but is derived as
+HMAC(H(private key), image digest) instead of being drawn at random, so the
+same image signed with the same key gives the same signature. The result is
+a standard PSS signature and is checked with the regular PSS verifier
+before it is written. Without the option nothing changes.
+
+Upstream-Status: Pending
+Signed-off-by: Stefano Viola <stefano.viola@toradex.com>
+---
+diff --git a/scripts/sign_encrypt.py b/scripts/sign_encrypt.py
+index 1448b6e..86a5c32 100755
+--- a/scripts/sign_encrypt.py
++++ b/scripts/sign_encrypt.py
+@@ -133,6 +133,15 @@ def get_args():
+                 The hash and signature algorithm.
+                 Defaults to TEE_ALG_RSASSA_PKCS1_PSS_MGF1_SHA256.''')
+ 
++    def arg_add_deterministic_salt(parser):
++        parser.add_argument(
++            '--deterministic-salt', action='store_true', help='''
++                For TEE_ALG_RSASSA_PKCS1_PSS_MGF1_SHA256: derive the PSS salt
++                from the signing key and the image digest instead of drawing
++                it at random, so that signing the same image with the same key
++                gives the same signature (reproducible builds). The signature
++                is a standard PSS signature with a salt of digest length.''')
++
+     def arg_add_subkey(parser):
+         parser.add_argument(
+             '--subkey', action=OnlyOne, help='Name of subkey input file')
+@@ -212,6 +221,7 @@ def get_args():
+     arg_add_enc_key(parser_sign_enc)
+     arg_add_enc_key_type(parser_sign_enc)
+     arg_add_algo(parser_sign_enc)
++    arg_add_deterministic_salt(parser_sign_enc)
+ 
+     parser_digest = subparsers.add_parser(
+         'digest', aliases=['generate-digest'], prog=parser.prog + ' digest',
+@@ -738,7 +748,50 @@ class BinaryImage:
+ 
+         return pad
+ 
+-    def sign(self):
++    def __sign_pss_deterministic(self):
++        # EMSA-PSS-ENCODE (RFC 8017, 9.1.1) with MGF1 and a salt of digest
++        # length, like the default PSS signature, but with the salt derived as
++        # HMAC(H(private key), digest) instead of random bytes. The result is
++        # verified below with the regular PSS verifier.
++        import hashlib
++        import hmac
++        from cryptography.hazmat.primitives import serialization
++
++        hname = self.chosen_hash.name
++        hlen = self.hash_size
++        n = self.key.private_numbers().public_numbers.n
++        d = self.key.private_numbers().d
++        mod_bits = n.bit_length()
++        em_bits = mod_bits - 1
++        em_len = (em_bits + 7) // 8
++
++        der = self.key.private_bytes(serialization.Encoding.DER,
++                                     serialization.PrivateFormat.PKCS8,
++                                     serialization.NoEncryption())
++        salt_key = hashlib.new(hname, b'optee-ta-pss-salt\0' + der).digest()
++        salt = hmac.new(salt_key, self.img_digest, hname).digest()[:hlen]
++
++        m_hash = hashlib.new(hname, b'\0' * 8 + self.img_digest +
++                             salt).digest()
++        ps = b'\0' * (em_len - 2 * hlen - 2)
++        db = ps + b'\x01' + salt
++
++        def mgf1(seed, length):
++            out = b''
++            for c in range((length + hlen - 1) // hlen):
++                out += hashlib.new(hname, seed +
++                                   c.to_bytes(4, 'big')).digest()
++            return out[:length]
++
++        mask = mgf1(m_hash, len(db))
++        masked = bytearray(a ^ b for a, b in zip(db, mask))
++        masked[0] &= 0xff >> (8 * em_len - em_bits)
++        em = bytes(masked) + m_hash + b'\xbc'
++
++        s = pow(int.from_bytes(em, 'big'), d, n)
++        return s.to_bytes((mod_bits + 7) // 8, 'big')
++
++    def sign(self, deterministic_salt=False):
+         from cryptography.hazmat.primitives.asymmetric import utils
+         from cryptography.hazmat.primitives.asymmetric import rsa
+ 
+@@ -746,6 +799,13 @@ class BinaryImage:
+             logger.error('Provided key cannot be used for signing, ' +
+                          'please use offline-signing mode.')
+             sys.exit(1)
++        elif (deterministic_salt and
++              self.sig_algo == 'TEE_ALG_RSASSA_PKCS1_PSS_MGF1_SHA256'):
++            self.sig = self.__sign_pss_deterministic()
++            # raises InvalidSignature if the encoding above is wrong
++            self.key.public_key().verify(self.sig, self.img_digest,
++                                         self.__get_padding(),
++                                         utils.Prehashed(self.chosen_hash))
+         else:
+             self.sig = self.key.sign(self.img_digest, self.__get_padding(),
+                                      utils.Prehashed(self.chosen_hash))
+@@ -843,7 +903,7 @@ def command_sign_enc(args):
+     ta_image = load_ta_image(args)
+     if args.subkey:
+         ta_image.add_subkey(args.subkey, args.name)
+-    ta_image.sign()
++    ta_image.sign(args.deterministic_salt)
+     ta_image.write(args.outf)
+     logger.info('Successfully signed application.')
+ 
