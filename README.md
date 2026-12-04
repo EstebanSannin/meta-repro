@@ -4,9 +4,9 @@ Experimental Yocto layer that makes Torizon OS 8 (`wrynose`) release builds
 **byte-identical**: two independent builds of the same inputs produce the same
 images, packages and OSTree commit, bit for bit.
 
-Tested on `verdin-imx8mp` and `intel-corei7-64` (`torizon-docker`): four clean
-builds on two different hosts gave identical Tezi images, OTA tarballs, wic
-images, OSTree commits and every ipk/rpm.
+Tested on `verdin-imx8mp`, `intel-corei7-64` and `verdin-am62p` (`torizon-docker`):
+clean and cached builds on different hosts gave identical Tezi images, OTA
+tarballs, wic images, OSTree commits and every ipk/rpm.
 
 ## Cache or no cache: it doesn't matter
 
@@ -76,7 +76,7 @@ layout verifies. Any tampering in a cache shows up as a hash mismatch.
 | File | Fixes |
 |---|---|
 | `classes/repro-sde-guard.bbclass` | Stops the build if a recipe that unpacks sources lost its `SOURCE_DATE_EPOCH` file |
-| `classes/repro-image.bbclass` | Fixed ext4 UUID and hash seed, sorted and clamped tar archives, root-owned Tezi tarball, stable sizes in `image.json` |
+| `classes/repro-image.bbclass` | Fixed ext4 UUID and hash seed, sorted and clamped tar archives, root-owned Tezi tarball, stable sizes in `image.json`, no hard links in `/usr/share/common-licenses` (cached = clean) |
 | `files/wic/efiimage-sota-repro.wks` | Fixed GPT and ESP identifiers (x86) |
 | `recipes-extended/ostree/` | OSTree summary time follows `SOURCE_DATE_EPOCH` |
 | `classes/cyclonedx-export.bbclass` | Deterministic CycloneDX SBOMs (stable UUIDs, timestamps, order) |
@@ -84,11 +84,24 @@ layout verifies. Any tampering in a cache shows up as a hash mismatch.
 | `recipes-devtools/lshw/` | `gzip -n`, always rebuilds the shipped translation |
 | `recipes-kernel/linux/kernel-devsrc.bbappend` | Deterministic `linux.tar.bz2` |
 | `dynamic-layers/freescale-layer/` | Removes build host, user and date from the GPU driver |
+| `dynamic-layers/toradex-bsp-common-layer/` (U-Boot) | Pins `u-boot-toradex` mainline (`SRCREV = "${AUTOREV}"`, used by verdin-imx8mp and verdin-am62p) per release; binman patch: fixed serial and validity from `SOURCE_DATE_EPOCH` in the K3 x509 boot certificates (`tiboot3.bin`, `tispl.bin`, `u-boot.img`) |
+| `dynamic-layers/meta-ti-bsp/` (ti-k3-secdev) | Same fix in TI's signing scripts (signed firmware) |
+| `classes/repro-ti-k3.bbclass` | TI K3: `gzip -n` for `linux.bin` |
+| `dynamic-layers/meta-arm/` (OP-TEE) + `conf/repro-release.conf` | `sign_encrypt.py --deterministic-salt`: standard RSASSA-PSS TA signatures with the salt derived from the key and the image digest instead of random bytes |
+| `conf/repro-release.conf` (host) | apparmor man pages from perl-native's `pod2man`, not `/usr/bin/pod2man`; NetworkManager helper paths (polkit agent, ip6tables, modprobe, dnsmasq) fixed instead of probed on the build host |
+| `recipes-extended/fluentbit/` | bison `--file-prefix-map`: no build paths in the generated parsers (`fluentbit-src`) |
+| `recipes-sota/rac/` | `tough` unpacked inside rac's source tree, so cargo hashes its path relative to the workspace and the crate hashes (symbol names) don't depend on the build directory |
 
 Most of these belong upstream (oe-core, meta-oe, meta-freescale, meta-updater,
-meta-cyclonedx, meta-torizon); this layer is the place to prove them first.
+meta-cyclonedx, meta-torizon, U-Boot, OP-TEE, TI secdev, fluentbit); this layer is
+the place to prove them first. Patches carry `Upstream-Status: Pending`.
 
 ## Known limits
+
+- Tested scope: the `torizon/crops` build container on different hosts, clean
+  and cached. For verdin-am62p also native builds on two hosts with different
+  distributions and build paths: same bytes as the container build.
+  verdin-imx8mp and intel-corei7-64 were tested in the container only.
 
 - SPDX 3.0 SBOMs match in content but not in bytes: they embed task hashes that
   depend on each builder's hash-equivalence database. Starting from an empty
