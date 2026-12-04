@@ -1,0 +1,92 @@
+From: Stefano Viola <stefano.viola@toradex.com>
+Subject: [PATCH] cmake: keep build paths out of the generated parsers
+
+bison writes the output path into the generated header guard (and into #line
+directives), so the generated parsers, shipped in the source package, depend
+on the build directory. bison >= 3.7 can map the paths away with
+--file-prefix-map, like the compiler's -ffile-prefix-map.
+
+Upstream-Status: Pending
+Signed-off-by: Stefano Viola <stefano.viola@toradex.com>
+---
+diff --git a/lib/cmetrics/src/CMakeLists.txt b/lib/cmetrics/src/CMakeLists.txt
+index b79dcb3..05d718c 100644
+--- a/lib/cmetrics/src/CMakeLists.txt
++++ b/lib/cmetrics/src/CMakeLists.txt
+@@ -3,8 +3,15 @@ if (CMT_BUILD_PROMETHEUS_TEXT_DECODER)
+         "${FLEX_BISON_GENERATED_DIR}/cmt_decode_prometheus_lexer.c"
+         DEFINES_FILE "${FLEX_BISON_GENERATED_DIR}/cmt_decode_prometheus_lexer.h"
+         )
++    # Keep build paths out of the generated parser (header guard, #line): bison
++    # >= 3.7 can map them away, like the compiler's -ffile-prefix-map.
++    set(BISON_PATH_FLAGS "")
++    if(BISON_VERSION VERSION_GREATER_EQUAL "3.7")
++      set(BISON_PATH_FLAGS "--file-prefix-map=${FLEX_BISON_GENERATED_DIR}/= --file-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=")
++    endif()
+     bison_target(cmt_decode_prometheus_parser cmt_decode_prometheus.y
+-        "${FLEX_BISON_GENERATED_DIR}/cmt_decode_prometheus_parser.c")
++        "${FLEX_BISON_GENERATED_DIR}/cmt_decode_prometheus_parser.c"
++        COMPILE_FLAGS "${BISON_PATH_FLAGS}")
+     add_flex_bison_dependency(cmt_decode_prometheus_lexer cmt_decode_prometheus_parser)
+ endif()
+ 
+diff --git a/plugins/processor_sql/parser/CMakeLists.txt b/plugins/processor_sql/parser/CMakeLists.txt
+index e78a5cb..582d4ca 100644
+--- a/plugins/processor_sql/parser/CMakeLists.txt
++++ b/plugins/processor_sql/parser/CMakeLists.txt
+@@ -1,7 +1,14 @@
+ flex_target(lexer sql-parser.l "${CMAKE_CURRENT_BINARY_DIR}/processor-sql-parser_lex.c"
+             DEFINES_FILE       "${CMAKE_CURRENT_BINARY_DIR}/processor-sql-parser_lex.h"
+             )
+-bison_target(parser sql-parser.y "${CMAKE_CURRENT_BINARY_DIR}/processor-sql_parser.c")
++# Keep build paths out of the generated parser (header guard, #line): bison
++# >= 3.7 can map them away, like the compiler's -ffile-prefix-map.
++set(BISON_PATH_FLAGS "")
++if(BISON_VERSION VERSION_GREATER_EQUAL "3.7")
++  set(BISON_PATH_FLAGS "--file-prefix-map=${CMAKE_CURRENT_BINARY_DIR}/= --file-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=")
++endif()
++bison_target(parser sql-parser.y "${CMAKE_CURRENT_BINARY_DIR}/processor-sql_parser.c"
++             COMPILE_FLAGS "${BISON_PATH_FLAGS}")
+ 
+ if(CMAKE_SYSTEM_NAME MATCHES "Windows")
+   FLB_DEFINITION(YY_NO_UNISTD_H)
+diff --git a/src/record_accessor/CMakeLists.txt b/src/record_accessor/CMakeLists.txt
+index 406f901..aa9e0eb 100644
+--- a/src/record_accessor/CMakeLists.txt
++++ b/src/record_accessor/CMakeLists.txt
+@@ -1,7 +1,14 @@
+ flex_target(lexer   ra.l "${CMAKE_CURRENT_BINARY_DIR}/ra_lex.c"
+             DEFINES_FILE "${CMAKE_CURRENT_BINARY_DIR}/ra_lex.h"
+             )
+-bison_target(parser ra.y "${CMAKE_CURRENT_BINARY_DIR}/ra_parser.c")
++# Keep build paths out of the generated parser (header guard, #line): bison
++# >= 3.7 can map them away, like the compiler's -ffile-prefix-map.
++set(BISON_PATH_FLAGS "")
++if(BISON_VERSION VERSION_GREATER_EQUAL "3.7")
++  set(BISON_PATH_FLAGS "--file-prefix-map=${CMAKE_CURRENT_BINARY_DIR}/= --file-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=")
++endif()
++bison_target(parser ra.y "${CMAKE_CURRENT_BINARY_DIR}/ra_parser.c"
++             COMPILE_FLAGS "${BISON_PATH_FLAGS}")
+ 
+ set(sources
+   flb_ra_parser.c
+diff --git a/src/stream_processor/parser/CMakeLists.txt b/src/stream_processor/parser/CMakeLists.txt
+index 05649ec..d734142 100644
+--- a/src/stream_processor/parser/CMakeLists.txt
++++ b/src/stream_processor/parser/CMakeLists.txt
+@@ -1,7 +1,14 @@
+ flex_target(lexer sql.l "${CMAKE_CURRENT_BINARY_DIR}/sql_lex.c"
+             DEFINES_FILE "${CMAKE_CURRENT_BINARY_DIR}/sql_lex.h"
+             )
+-bison_target(parser sql.y "${CMAKE_CURRENT_BINARY_DIR}/sql_parser.c")
++# Keep build paths out of the generated parser (header guard, #line): bison
++# >= 3.7 can map them away, like the compiler's -ffile-prefix-map.
++set(BISON_PATH_FLAGS "")
++if(BISON_VERSION VERSION_GREATER_EQUAL "3.7")
++  set(BISON_PATH_FLAGS "--file-prefix-map=${CMAKE_CURRENT_BINARY_DIR}/= --file-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=")
++endif()
++bison_target(parser sql.y "${CMAKE_CURRENT_BINARY_DIR}/sql_parser.c"
++             COMPILE_FLAGS "${BISON_PATH_FLAGS}")
+ 
+ set(sources
+   flb_sp_parser.c
