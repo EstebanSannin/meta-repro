@@ -44,8 +44,10 @@ ROOTFS_POSTPROCESS_COMMAND += "repro_empty_nss_chk;"
 IMAGE_CMD_TAR:append = " --sort=name --mtime=@${REPRODUCIBLE_TIMESTAMP_ROOTFS} --clamp-mtime --pax-option=delete=atime,delete=ctime"
 # Image tarballs are written by the host's tar, and its version shows in the headers (tar
 # 1.34 fills devmajor/devminor of regular files with zeros, 1.35 leaves them empty). Build
-# tar-native for image recipes so every builder uses the same tar.
+# tar-native for image recipes so every builder uses the same tar. It installs into
+# ${STAGING_BINDIR_NATIVE}/tar-native: put that in PATH as image_types does for tar images.
 DEPENDS += "tar-replacement-native"
+EXTRANATIVEPATH += "tar-native"
 
 # image_type_tezi records the uncompressed rootfs size for image.json with `du -ks` on the
 # tar, which depends on the host filesystem's block allocation. Use the apparent size.
