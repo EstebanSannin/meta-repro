@@ -65,3 +65,17 @@ repro_tezi_owner () {
     rm -rf "$t" "$t.list"
 }
 do_image_teziimg[postfuncs] += "repro_tezi_owner"
+
+# license_image copies /usr/share/common-licenses with oe.path.copyhardlink from deploy/licenses, so
+# files there share inodes when the recipes were built locally and don't when populate_lic came
+# from sstate. Tar-based rootfs images (<image>.tar.xz) store that as hard-link entries, so a cached
+# build differed from a clean one. Give every license file its own inode. license_create_manifest
+# runs in ROOTFS_POSTUNINSTALL_COMMAND (after ROOTFS_POSTPROCESS_COMMAND), so append there.
+repro_break_license_hardlinks() {
+	d="${IMAGE_ROOTFS}${datadir}/common-licenses"
+	[ -d "$d" ] || return 0
+	find "$d" -type f -links +1 | sort | while read -r f; do
+		cp -p "$f" "$f.repro-tmp" && mv -f "$f.repro-tmp" "$f"
+	done
+}
+ROOTFS_POSTUNINSTALL_COMMAND:append = " repro_break_license_hardlinks"
