@@ -6,8 +6,10 @@
 REPRO_ROOTFS_UUID ?= "6b1f5a52-1c1e-5d4e-9a6b-7d2c0f3e8a11"
 REPRO_ROOTFS_HASH_SEED ?= "${REPRO_ROOTFS_UUID}"
 
-# ota-ext4: fixed UUID and directory hash seed, fixed inode times
+# ota-ext4 and ext4 (e.g. the Qualcomm rootfs): fixed UUID and directory hash seed, fixed
+# inode times
 EXTRA_IMAGECMD:ota-ext4:append = " -U ${REPRO_ROOTFS_UUID} -E hash_seed=${REPRO_ROOTFS_HASH_SEED}"
+EXTRA_IMAGECMD:ext4:append = " -U ${REPRO_ROOTFS_UUID} -E hash_seed=${REPRO_ROOTFS_HASH_SEED}"
 export E2FSPROGS_FAKE_TIME = "${REPRODUCIBLE_TIMESTAMP_ROOTFS}"
 # the fsck that runs after mkfs stamps "last write/checked" with its own clock
 export E2FSCK_TIME = "${REPRODUCIBLE_TIMESTAMP_ROOTFS}"
@@ -40,6 +42,10 @@ ROOTFS_POSTPROCESS_COMMAND += "repro_empty_nss_chk;"
 # meta-updater hard-sets IMAGE_CMD_TAR.
 # --xattrs (meta-updater) makes GNU tar write pax headers, which carry atime and ctime: drop them.
 IMAGE_CMD_TAR:append = " --sort=name --mtime=@${REPRODUCIBLE_TIMESTAMP_ROOTFS} --clamp-mtime --pax-option=delete=atime,delete=ctime"
+# Image tarballs are written by the host's tar, and its version shows in the headers (tar
+# 1.34 fills devmajor/devminor of regular files with zeros, 1.35 leaves them empty). Build
+# tar-native for image recipes so every builder uses the same tar.
+DEPENDS += "tar-replacement-native"
 
 # image_type_tezi records the uncompressed rootfs size for image.json with `du -ks` on the
 # tar, which depends on the host filesystem's block allocation. Use the apparent size.
