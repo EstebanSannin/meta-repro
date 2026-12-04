@@ -1,0 +1,98 @@
+From: Stefano Viola <stefano.viola@toradex.com>
+Subject: [PATCH] binman: openssl: reproducible x509 certificates
+
+Without -set_serial and validity dates, 'openssl req -x509' writes a random
+serial number and the current time, so the K3 boot images (tiboot3.bin,
+tispl.bin, u-boot.img) differ on every build of the same sources.
+
+When SOURCE_DATE_EPOCH is set, derive the serial number from the
+certificate config, which holds the hashes of the signed payload, and start
+the validity at SOURCE_DATE_EPOCH with the default 30-day period.
+
+Upstream-Status: Pending
+Signed-off-by: Stefano Viola <stefano.viola@toradex.com>
+---
+diff --git a/tools/binman/btool/openssl.py b/tools/binman/btool/openssl.py
+index 39ea4a5..387ac4e 100644
+--- a/tools/binman/btool/openssl.py
++++ b/tools/binman/btool/openssl.py
+@@ -11,6 +11,8 @@ Source code is at https://www.openssl.org/
+ """
+ 
+ import hashlib
++import os
++import time
+ 
+ from binman import bintool
+ from u_boot_pylib import tools
+@@ -36,6 +38,34 @@ class Bintoolopenssl(bintool.Bintool):
+             name, 'openssl cryptography toolkit',
+             version_regex=r'OpenSSL (.*) \(', version_args='version')
+ 
++    @staticmethod
++    def _repro_args(config_fname):
++        """Fixed serial number and validity for reproducible builds
++
++        Without -set_serial and dates, 'openssl req -x509' writes a random
++        serial number and the current time, so every build of the same
++        inputs gives a different certificate. When SOURCE_DATE_EPOCH is set,
++        derive the serial from the certificate config (which holds the image
++        hashes) and start the validity at SOURCE_DATE_EPOCH, keeping the
++        default 30-day period.
++
++        Args:
++            config_fname (str): Filename of the openssl config file
++
++        Returns:
++            list of str: Extra arguments for 'openssl req -x509'
++        """
++        sde = os.environ.get('SOURCE_DATE_EPOCH')
++        if not sde:
++            return []
++        with open(config_fname, 'rb') as inf:
++            serial = '0x' + hashlib.sha256(inf.read()).hexdigest()[:30]
++        start = int(sde)
++        fmt = '%Y%m%d%H%M%SZ'
++        return ['-set_serial', serial,
++                '-not_before', time.strftime(fmt, time.gmtime(start)),
++                '-not_after', time.strftime(fmt, time.gmtime(start + 30 * 86400))]
++
+     def x509_cert(self, cert_fname, input_fname, key_fname, cn, revision,
+                   config_fname):
+         """Create a certificate
+@@ -78,7 +108,7 @@ imageSize              = INTEGER:{len(indata)}
+ ''', file=outf)
+         args = ['req', '-new', '-x509', '-key', key_fname, '-nodes',
+                 '-outform', 'DER', '-out', cert_fname, '-config', config_fname,
+-                '-sha512']
++                '-sha512'] + self._repro_args(config_fname)
+         return self.run_cmd(*args)
+ 
+     def x509_cert_sysfw(self, cert_fname, input_fname, key_fname, sw_rev,
+@@ -189,7 +219,7 @@ numFirewallRegions = INTEGER:{firewall_cert_data['num_firewalls']}
+ ''', file=outf)
+         args = ['req', '-new', '-x509', '-key', key_fname, '-nodes',
+                 '-outform', 'DER', '-out', cert_fname, '-config', config_fname,
+-                '-sha512']
++                '-sha512'] + self._repro_args(config_fname)
+         return self.run_cmd(*args)
+ 
+     def x509_cert_rom(self, cert_fname, input_fname, key_fname, sw_rev,
+@@ -274,7 +304,7 @@ emailAddress           = {req_dist_name_dict['emailAddress']}
+ ''', file=outf)
+         args = ['req', '-new', '-x509', '-key', key_fname, '-nodes',
+                 '-outform', 'DER', '-out', cert_fname, '-config', config_fname,
+-                '-sha512']
++                '-sha512'] + self._repro_args(config_fname)
+         return self.run_cmd(*args)
+ 
+     def x509_cert_rom_combined(self, cert_fname, input_fname, key_fname, sw_rev,
+@@ -385,7 +415,7 @@ coreDbgSecEn = INTEGER:0
+         ''', file=outf)
+         args = ['req', '-new', '-x509', '-key', key_fname, '-nodes',
+                 '-outform', 'DER', '-out', cert_fname, '-config', config_fname,
+-                '-sha512']
++                '-sha512'] + self._repro_args(config_fname)
+         return self.run_cmd(*args)
+ 
+     def fetch(self, method):

@@ -1,0 +1,85 @@
+From: Stefano Viola <stefano.viola@toradex.com>
+Subject: [PATCH] scripts: reproducible x509 certificates
+
+Without -set_serial and validity dates, 'openssl req -x509' writes a random
+serial number and the current time, so every signed image differs between
+builds of the same inputs.
+
+When SOURCE_DATE_EPOCH is set, derive the serial number from the
+certificate config, which holds the hashes of the signed payload, and start
+the validity at SOURCE_DATE_EPOCH with the default 30-day period.
+
+Upstream-Status: Pending
+Signed-off-by: Stefano Viola <stefano.viola@toradex.com>
+---
+diff --git a/scripts/secure-binary-image.sh b/scripts/secure-binary-image.sh
+index 6a39d0e..4c3d163 100755
+--- a/scripts/secure-binary-image.sh
++++ b/scripts/secure-binary-image.sh
+@@ -34,6 +34,17 @@
+ # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ #
+ 
++# Reproducible builds: with SOURCE_DATE_EPOCH set, use a serial number derived
++# from the certificate config (it holds the image hashes) and a validity
++# starting at SOURCE_DATE_EPOCH (default 30 days) instead of a random serial
++# and the current time.
++repro_x509_args() {
++	[ -n "$SOURCE_DATE_EPOCH" ] || return 0
++	echo "-set_serial 0x$(sha256sum "$1" | cut -c1-30)" \
++	     "-not_before $(date -u -d "@$SOURCE_DATE_EPOCH" +%Y%m%d%H%M%SZ)" \
++	     "-not_after $(date -u -d "@$((SOURCE_DATE_EPOCH + 30 * 86400))" +%Y%m%d%H%M%SZ)"
++}
++
+ fn_display_usage() {
+ 	echo "Error: $1"
+ 	echo ""
+@@ -82,7 +93,7 @@ cat ${PREFIX}/templates/x509-template.txt | sed ${HS_SED_OPTS} > ${TMPX509}
+ # Generate x509 certificate
+ TMPCERT=$(mktemp) || exit 1
+ 
+-openssl req -new -x509 -key ${PREFIX}/keys/custMpk.pem -nodes -outform DER -out ${TMPCERT} -config ${TMPX509} -sha512
++openssl req -new -x509 -key ${PREFIX}/keys/custMpk.pem -nodes -outform DER -out ${TMPCERT} -config ${TMPX509} -sha512 $(repro_x509_args ${TMPX509})
+ 
+ # Append x509 certificate
+ cat ${TMPCERT} $INPUT_FILE > $OUTPUT_FILE
+diff --git a/scripts/secure-rom-boot-image.sh b/scripts/secure-rom-boot-image.sh
+index e3a0de9..c19edcb 100755
+--- a/scripts/secure-rom-boot-image.sh
++++ b/scripts/secure-rom-boot-image.sh
+@@ -34,6 +34,17 @@
+ #
+ 
+ # Variables
++# Reproducible builds: with SOURCE_DATE_EPOCH set, use a serial number derived
++# from the certificate config (it holds the image hashes) and a validity
++# starting at SOURCE_DATE_EPOCH (default 30 days) instead of a random serial
++# and the current time.
++repro_x509_args() {
++	[ -n "$SOURCE_DATE_EPOCH" ] || return 0
++	echo "-set_serial 0x$(sha256sum "$1" | cut -c1-30)" \
++	     "-not_before $(date -u -d "@$SOURCE_DATE_EPOCH" +%Y%m%d%H%M%SZ)" \
++	     "-not_after $(date -u -d "@$((SOURCE_DATE_EPOCH + 30 * 86400))" +%Y%m%d%H%M%SZ)"
++}
++
+ VALID_SHAS="sha256 sha384 sha512 sha224"
+ PREFIX=$(dirname $0)/..
+ BUILD_DIR=${O:- .}
+@@ -375,7 +386,7 @@ gen_cert_combined() {
+ 	    -e "s/DM_DATA_IMAGE_SHA_OID/$SHA_OID/" \
+ 	    -e "s/DM_DATA_IMAGE_SHA_VAL/$DM_DATA_SHA_VAL/" \
+ 	    -e "s/TOTAL_IMAGE_LENGTH/$TOTAL_SIZE/" ${X509_COMBINED_TEMPLATE_TXT} > $TEMP_X509
+-	openssl req -new -x509 -key $KEY -nodes -outform DER -out $CERT -config ${TEMP_X509} -$SHA
++	openssl req -new -x509 -key $KEY -nodes -outform DER -out $CERT -config ${TEMP_X509} -$SHA $(repro_x509_args ${TEMP_X509})
+ }
+ 
+ # Generate x509 certificate for non-combined flow
+@@ -389,7 +400,7 @@ gen_cert() {
+ 		-e "s/TEST_BOOT_CORE/$BOOTCORE/" \
+ 		-e "s/TEST_SWRV/$SW_REV/" \
+ 		-e "s/TEST_BOOT_ADDR/$ADDR/" ${X509_TEMPLATE_TXT} > $TEMP_X509
+-	openssl req -new -x509 -key $KEY -nodes -outform DER -out $CERT -config $TEMP_X509 -$SHA
++	openssl req -new -x509 -key $KEY -nodes -outform DER -out $CERT -config $TEMP_X509 -$SHA $(repro_x509_args $TEMP_X509)
+ }
+ 
+ # Main function for combined boot flow
