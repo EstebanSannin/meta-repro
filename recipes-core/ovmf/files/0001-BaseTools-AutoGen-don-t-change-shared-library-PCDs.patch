@@ -1,0 +1,36 @@
+From: Stefano Viola <stefano.viola@toradex.com>
+Subject: [PATCH] BaseTools: AutoGen: don't change shared library PCDs
+
+ModulePcdList applies the platform PCD settings to the module's own PCD
+objects. For a library these objects are also the source that
+LibraryPcdList copies for every module linking it. So when a library is
+processed first, the MaxDatumSize it computed from the platform value is
+copied into the modules processed after it, in the same build process.
+
+A module-scoped override then keeps that size or computes its own,
+depending on the order of the AutoGen work. With the multiprocess AutoGen
+the order changes from build to build. OvmfPkg IScsiDxe overrides
+PcdEntryPointOverrideDefaultValue to "no" (DEC default "yes") and gets an
+array of 3 or 4 bytes, so OVMF is not reproducible.
+
+Apply the settings to copies, as LibraryPcdList does.
+
+Upstream-Status: Pending
+Signed-off-by: Stefano Viola <stefano.viola@toradex.com>
+---
+--- a/BaseTools/Source/Python/AutoGen/ModuleAutoGen.py
++++ b/BaseTools/Source/Python/AutoGen/ModuleAutoGen.py
+@@ -976,8 +976,11 @@
+     #
+     @cached_property
+     def ModulePcdList(self):
+-        # apply PCD settings from platform
+-        RetVal = self.PlatformInfo.ApplyPcdSetting(self, self.Module.Pcds)
++        # apply PCD settings from platform, to copies: the PCD objects of a library
++        # are shared with the modules that link it (see LibraryPcdList), so changing
++        # them here would make those modules depend on the AutoGen order
++        Pcds = OrderedDict((Key, copy.copy(Pcd)) for Key, Pcd in self.Module.Pcds.items())
++        RetVal = self.PlatformInfo.ApplyPcdSetting(self, Pcds)
+ 
+         return RetVal
+     @cached_property
